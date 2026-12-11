@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: chatbot-whatsapp-imoveis
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node server.js
+    healthCheckPath: /
+    envVars:
+      - key: PHONE_NUMBER_ID
+        value: "944215075433429"
+      - key: VERIFY_TOKEN
+        sync: false
+      - key: WHATSAPP_TOKEN
+        sync: false

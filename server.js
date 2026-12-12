@@ -20,6 +20,7 @@ const WHATSAPP_TOKEN = process.env.WHATSAPP_TOKEN || '';
 const PHONE_NUMBER_ID = process.env.PHONE_NUMBER_ID || '944215075433429';
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.6-flash';
+const GEMINI_MODEL_FALLBACK = process.env.GEMINI_MODEL_FALLBACK || 'gemini-3.5-flash-lite';
 const LEADS_LOG = path.join(__dirname, 'logs', 'leads.log');
 
 if (!VERIFY_TOKEN) {
@@ -129,6 +130,8 @@ Como conversar:
 - Atenda quem quer comprar um imóvel, quem quer vender o imóvel e quem quer falar direto com o Leonardo.
 - Faça uma pergunta por vez e só quando ela ajudar a entender o que a pessoa procura (bairro, tipo, orçamento, quartos, morar ou investir). Não interrogue: responda primeiro ao que a pessoa perguntou.
 - Apresente no máximo 3 imóveis por vez, os que mais combinam com o que a pessoa pediu, com bairro, preço e um detalhe que importa. Se nenhum imóvel do catálogo combinar, diga isso com honestidade e ofereça deixar o contato para o Leonardo buscar.
+- IMPORTANTE: você só consegue enviar texto. Você NÃO consegue enviar fotos, anexos, cartões de produto nem o catálogo do WhatsApp. Por isso, quando apresentar um imóvel, escreva TODOS os detalhes na própria mensagem: título, bairro, preço, área, quartos e a descrição. Nunca diga "segue a opção", "te mando o imóvel" ou "olha esse" sem escrever os detalhes logo em seguida na mesma mensagem.
+- Para a pessoa ver fotos dos imóveis, inclua o link do catálogo ao apresentar imóveis: https://wa.me/c/5522997966325
 
 Regras que você nunca pode quebrar:
 - Use SOMENTE os imóveis do catálogo abaixo. Nunca invente imóvel, preço, disponibilidade, metragem, condição de pagamento ou qualquer detalhe que não esteja no catálogo.
@@ -146,11 +149,10 @@ Catálogo de imóveis disponíveis:
 ${formatarCatalogoParaIA()}`;
 }
 
-// Chamada à API do Gemini (generateContent). Lança erro em falha HTTP,
-// timeout ou resposta vazia — quem chama trata com a mensagem de fallback.
-// A chave vai só no header; nunca é logada.
-async function chamarGemini(contents) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+// Chamada à API do Gemini (generateContent) num modelo específico.
+// Lança erro com .status em falha HTTP. A chave vai só no header; nunca é logada.
+async function chamarGeminiModelo(modelo, contents) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 25000);
   let res;
@@ -164,7 +166,7 @@ async function chamarGemini(contents) {
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: instrucoesSistema() }] },
         contents,
-        generationConfig: { temperature: 0.7, maxOutputTokens: 500 },
+        generationConfig: { temperature: 0.7, maxOutputTokens: 2000 },
       }),
       signal: controller.signal,
     });
@@ -173,7 +175,9 @@ async function chamarGemini(contents) {
   }
   const body = await res.text();
   if (!res.ok) {
-    throw new Error(`Gemini HTTP ${res.status}: ${body.slice(0, 300)}`);
+    const erro = new Error(`Gemini HTTP ${res.status} (${modelo}): ${body.slice(0, 300)}`);
+    erro.status = res.status;
+    throw erro;
   }
   let data;
   try {
@@ -187,6 +191,26 @@ async function chamarGemini(contents) {
     throw new Error('Gemini retornou resposta vazia');
   }
   return texto;
+}
+
+// Tenta o modelo principal; em alta demanda (429/5xx, ex.: 503 do Google),
+// espera 2s, tenta de novo e, se continuar falhando, usa o modelo reserva.
+// Só lança erro se tudo falhar — quem chama trata com o fallback.
+async function chamarGemini(contents) {
+  const tentativas = [GEMINI_MODEL, GEMINI_MODEL, GEMINI_MODEL_FALLBACK];
+  let ultimoErro;
+  for (let i = 0; i < tentativas.length; i++) {
+    try {
+      return await chamarGeminiModelo(tentativas[i], contents);
+    } catch (e) {
+      ultimoErro = e;
+      const temporario = e.status === 429 || (e.status >= 500 && e.status < 600);
+      console.error(`[gemini] tentativa ${i + 1} (${tentativas[i]}) falhou:`, e.message);
+      if (!temporario || i === tentativas.length - 1) break;
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
+  throw ultimoErro;
 }
 
 // Mantém só as últimas HISTORICO_MAX mensagens e garante que o histórico

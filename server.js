@@ -99,22 +99,52 @@ const HISTORICO_MAX = 20; // últimas 20 mensagens por conversa
 // WhatsApp Business (webhook smb_message_echoes, coexistência), o bot
 // fica em silêncio naquela conversa por PAUSA_HORAS, para não atropelar
 // o atendimento dele. Cada mensagem manual dele renova a pausa.
+// A pausa é guardada no Upstash (Redis gratuito via REST) para sobreviver
+// ao servidor dormindo/reiniciando no plano gratuito do Render; sem as
+// variáveis do Upstash, cai para a memória (perde ao reiniciar).
 const pausas = new Map(); // telefone -> timestamp (ms) até quando está pausado
 const PAUSA_HORAS = Number(process.env.PAUSA_HORAS || 12);
+const UPSTASH_URL = (process.env.UPSTASH_REDIS_REST_URL || '').replace(/\/$/, '');
+const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || '';
 
-function pausarConversa(telefone) {
-  pausas.set(telefone, Date.now() + PAUSA_HORAS * 60 * 60 * 1000);
-  console.log(`[pausa] Leonardo assumiu a conversa com ${telefone} — bot em silêncio por ${PAUSA_HORAS}h`);
+async function upstash(comando) {
+  const res = await fetch(`${UPSTASH_URL}/${comando}`, {
+    headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` },
+  });
+  if (!res.ok) throw new Error(`Upstash HTTP ${res.status}`);
+  return res.json();
 }
 
-function estaPausada(telefone) {
-  const ate = pausas.get(telefone);
-  if (!ate) return false;
-  if (Date.now() >= ate) {
-    pausas.delete(telefone);
-    return false;
+async function pausarConversa(telefone) {
+  pausas.set(telefone, Date.now() + PAUSA_HORAS * 60 * 60 * 1000);
+  console.log(`[pausa] Leonardo assumiu a conversa com ${telefone} — bot em silêncio por ${PAUSA_HORAS}h`);
+  if (UPSTASH_URL && UPSTASH_TOKEN) {
+    try {
+      const segundos = Math.round(PAUSA_HORAS * 3600);
+      await upstash(`set/pausa:${encodeURIComponent(telefone)}/1?EX=${segundos}`);
+    } catch (e) {
+      console.error('[pausa] falha ao guardar pausa no Upstash:', e.message);
+    }
   }
-  return true;
+}
+
+async function estaPausada(telefone) {
+  const ate = pausas.get(telefone);
+  if (ate && Date.now() < ate) return true;
+  if (ate) pausas.delete(telefone);
+  if (UPSTASH_URL && UPSTASH_TOKEN) {
+    try {
+      const dados = await upstash(`get/pausa:${encodeURIComponent(telefone)}`);
+      if (dados && dados.result) {
+        // Recarrega na memória para as próximas mensagens.
+        pausas.set(telefone, Date.now() + 60 * 1000);
+        return true;
+      }
+    } catch (e) {
+      console.error('[pausa] falha ao consultar pausa no Upstash:', e.message);
+    }
+  }
+  return false;
 }
 
 function normalizar(s) {
@@ -254,7 +284,7 @@ async function processarMensagem(remetente, textoRecebido) {
 
   // Se o Leonardo assumiu a conversa pelo app, o bot não responde.
   // A mensagem entra no histórico para o bot ter contexto quando voltar.
-  if (estaPausada(remetente)) {
+  if (await estaPausada(remetente)) {
     const historico = historicos.get(remetente) || [];
     historico.push({ role: 'user', parts: [{ text: texto }] });
     historicos.set(remetente, limitarHistorico(historico));

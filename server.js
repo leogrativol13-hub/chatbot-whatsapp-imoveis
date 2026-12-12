@@ -186,17 +186,20 @@ async function processarMensagem(remetente, textoRecebido) {
 
   switch (estado) {
     case 'menu': {
-      if (textoNorm === '1') {
+      // Primeira mensagem (oi, bom dia, qualquer saudação) mostra o menu.
+      // Também aceita "1 — quero comprar" e afins: procura o dígito 1, 2 ou 3.
+      const opcao = textoNorm.match(/^[123]\b/) ? textoNorm[0] : (['1', '2', '3'].find((d) => textoNorm === d) || null);
+      if (opcao === '1') {
         sessao.estado = 'comprar_bairro';
         await responder(PERGUNTAS.comprar_bairro);
-      } else if (textoNorm === '2') {
+      } else if (opcao === '2') {
         sessao.estado = 'vender_tipo';
         await responder(PERGUNTAS.vender_tipo);
-      } else if (textoNorm === '3') {
+      } else if (opcao === '3') {
         sessao.estado = 'contato_nome';
         await responder(PERGUNTAS.contato_nome);
       } else {
-        await responder('Não entendi bem, mas não se preocupe. Quer voltar ao menu? Digite MENU. Ou, se preferir, digite 3 para falar direto com o Leonardo.');
+        await responder(MENU);
       }
       return;
     }

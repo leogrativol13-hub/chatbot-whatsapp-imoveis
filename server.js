@@ -324,6 +324,46 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // GET /privacidade — Política de Privacidade do atendimento via WhatsApp
+  // (URL exigida pela Meta para publicar o app; servida pelo próprio bot)
+  if (req.method === 'GET' && url.pathname === '/privacidade') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(`<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Política de Privacidade — Leonardo Grativol Imóveis</title>
+</head>
+<body>
+<h1>Política de Privacidade</h1>
+<p><strong>Última atualização:</strong> 11 de dezembro de 2026.</p>
+
+<h2>1. Quem é o responsável</h2>
+<p>Leonardo Grativol de Carvalho — Leonardo Grativol Imóveis, corretor de imóveis em Armação dos Búzios/RJ, CRECI-RJ 105912. Site: https://leonardogrativolimoveis.com/. E-mail de contato: leogrativol13@gmail.com. Atendimento pelo WhatsApp: (22) 99796-6325.</p>
+
+<h2>2. Quais dados coletamos</h2>
+<p>Quando você conversa com nosso atendimento pelo WhatsApp, coletamos apenas as informações que você informa na conversa: número de WhatsApp, nome, bairro e tipo de imóvel procurado ou ofertado, faixa de preço, quantidade de quartos, finalidade (morar ou investir/temporada) e, no caso de quem quer vender, endereço do imóvel, metragem e fotos, quando enviadas.</p>
+
+<h2>3. Para que usamos os dados</h2>
+<p>Os dados são usados exclusivamente para o atendimento: entender o que você procura ou oferta, apresentar imóveis compatíveis, agendar visitas ou avaliações e permitir o retorno do corretor. Não usamos os dados para nenhuma outra finalidade.</p>
+
+<h2>4. Compartilhamento</h2>
+<p>Não vendemos, alugamos nem compartilhamos seus dados com terceiros. A única exceção é a Meta/WhatsApp, que opera o envio e o recebimento das mensagens, conforme os termos e a política de privacidade do próprio WhatsApp.</p>
+
+<h2>5. Retenção</h2>
+<p>Os dados das conversas ficam guardados apenas pelo tempo necessário ao atendimento e ao acompanhamento da negociação. Depois disso, podem ser apagados, a pedido do titular, conforme o item 6.</p>
+
+<h2>6. Seus direitos (LGPD)</h2>
+<p>Conforme a Lei Geral de Proteção de Dados (Lei nº 13.709/2018), você pode pedir acesso, correção ou exclusão dos seus dados, bem como a confirmação de que eles existem. Para isso, basta mandar uma mensagem pelo próprio WhatsApp (22) 99796-6325 ou enviar um e-mail para leogrativol13@gmail.com.</p>
+
+<h2>7. Alterações</h2>
+<p>Esta política pode ser atualizada. A data da última atualização está no início desta página.</p>
+</body>
+</html>`);
+    return;
+  }
+
   // GET /webhook — verificação da Meta
   if (req.method === 'GET' && url.pathname === '/webhook') {
     const mode = url.searchParams.get('hub.mode');

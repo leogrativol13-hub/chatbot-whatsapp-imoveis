@@ -86,7 +86,7 @@ const MENU = `Olá! Aqui é o atendimento da Leonardo Grativol Imóveis, em Búz
 Responda com o número da opção.`;
 
 const PERGUNTAS = {
-  comprar_bairro: 'Qual bairro você procura? Geribá, Ferradura, Manguinhos, João Fernandes, Praia da Armação, Centro ou outro?',
+  comprar_bairro: 'Qual bairro você procura? Geribá, Pórtico, Tucuns, São José, Ossos, Centro, Manguinhos, Ferradura, João Fernandes, Praia da Armação ou outro?',
   comprar_tipo: 'Que tipo de imóvel? Casa, apartamento ou terreno?',
   comprar_faixa: 'Qual a faixa de preço? 1 — Até R$ 500 mil | 2 — R$ 500 mil a R$ 1 milhão | 3 — R$ 1 a 2 milhões | 4 — Acima de R$ 2 milhões',
   comprar_quartos: 'Quantos quartos você precisa?',
@@ -94,7 +94,7 @@ const PERGUNTAS = {
   comprar_nome: 'Qual o seu nome?',
   comprar_horario: 'Qual o melhor horário para o Leonardo te chamar e agendar uma visita?',
   vender_tipo: 'Que tipo de imóvel você quer vender? Casa, apartamento ou terreno?',
-  vender_bairro: 'Em qual bairro fica? Geribá, Ferradura, Manguinhos, João Fernandes, Praia da Armação, Centro ou outro?',
+  vender_bairro: 'Em qual bairro fica? Geribá, Pórtico, Tucuns, São José, Ossos, Centro, Manguinhos, Ferradura, João Fernandes, Praia da Armação ou outro?',
   vender_endereco: 'Qual o endereço?',
   vender_metragem: 'Qual a metragem e quantos quartos?',
   vender_preco: 'Qual preço você pretende pedir?',
@@ -117,7 +117,7 @@ function novaSessao() {
 }
 
 function normalizar(s) {
-  return (s || '').trim().toLowerCase();
+  return (s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 
 const FAIXAS = {
@@ -135,7 +135,8 @@ function buscarImoveis(dados) {
   const quartos = parseInt(dados.quartos, 10) || 0;
   return catalogo
     .filter((im) => {
-      if (bairro && bairro !== 'outro' && normalizar(im.bairro) !== bairro) return false;
+      // Bairro: aceita correspondência parcial ("Pórtico" casa com "Pórtico de Búzios").
+      if (bairro && bairro !== 'outro' && !(normalizar(im.bairro).includes(bairro) || bairro.includes(normalizar(im.bairro)))) return false;
       if (tipo && normalizar(im.tipo) !== tipo) return false;
       if (faixa && (im.preco < faixa.min || im.preco > faixa.max)) return false;
       if (quartos && (im.quartos || 0) < quartos) return false;
@@ -146,7 +147,12 @@ function buscarImoveis(dados) {
 
 function formatarImovel(im) {
   const preco = Number(im.preco).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
-  const linhas = [`${im.tipo} — ${im.bairro}`, `${im.area_m2} m², ${im.quartos} quarto(s), ${preco}`];
+  const detalhes = [];
+  if (im.area_m2) detalhes.push(`${im.area_m2} m²`);
+  if (im.quartos) detalhes.push(`${im.quartos} quarto(s)`);
+  detalhes.push(preco);
+  const linhas = [`${im.titulo} — ${im.bairro}`, detalhes.join(', ')];
+  if (im.descricao) linhas.push(im.descricao);
   if (im.link) linhas.push(`Ver mais: ${im.link}`);
   return linhas.join('\n');
 }

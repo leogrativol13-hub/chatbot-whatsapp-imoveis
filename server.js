@@ -95,6 +95,28 @@ const FALLBACK = 'Oi! Tivemos uma instabilidade aqui no atendimento automático.
 const historicos = new Map();
 const HISTORICO_MAX = 20; // últimas 20 mensagens por conversa
 
+// Pausa por conversa: quando o Leonardo responde manualmente pelo app
+// WhatsApp Business (webhook smb_message_echoes, coexistência), o bot
+// fica em silêncio naquela conversa por PAUSA_HORAS, para não atropelar
+// o atendimento dele. Cada mensagem manual dele renova a pausa.
+const pausas = new Map(); // telefone -> timestamp (ms) até quando está pausado
+const PAUSA_HORAS = Number(process.env.PAUSA_HORAS || 12);
+
+function pausarConversa(telefone) {
+  pausas.set(telefone, Date.now() + PAUSA_HORAS * 60 * 60 * 1000);
+  console.log(`[pausa] Leonardo assumiu a conversa com ${telefone} — bot em silêncio por ${PAUSA_HORAS}h`);
+}
+
+function estaPausada(telefone) {
+  const ate = pausas.get(telefone);
+  if (!ate) return false;
+  if (Date.now() >= ate) {
+    pausas.delete(telefone);
+    return false;
+  }
+  return true;
+}
+
 function normalizar(s) {
   return (s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
@@ -229,6 +251,16 @@ function limitarHistorico(historico) {
 async function processarMensagem(remetente, textoRecebido) {
   const texto = (textoRecebido || '').trim();
   if (!texto) return;
+
+  // Se o Leonardo assumiu a conversa pelo app, o bot não responde.
+  // A mensagem entra no histórico para o bot ter contexto quando voltar.
+  if (estaPausada(remetente)) {
+    const historico = historicos.get(remetente) || [];
+    historico.push({ role: 'user', parts: [{ text: texto }] });
+    historicos.set(remetente, limitarHistorico(historico));
+    console.log(`[pausa] mensagem de ${remetente} sem resposta do bot (Leonardo no atendimento)`);
+    return;
+  }
 
   // MENU a qualquer momento limpa o histórico e recomeça a conversa.
   if (normalizar(texto) === 'menu') {
@@ -367,6 +399,23 @@ const server = http.createServer((req, res) => {
       for (const entry of entries) {
         for (const change of entry.changes || []) {
           const value = change.value || {};
+          // Mensagem que o Leonardo enviou manualmente pelo app
+          // WhatsApp Business: pausa o bot naquela conversa e guarda
+          // o texto dele no histórico como contexto.
+          if (change.field === 'smb_message_echoes') {
+            for (const echo of value.message_echoes || []) {
+              if (echo.to) {
+                pausarConversa(echo.to);
+                const textoManual = echo.text && echo.text.body;
+                if (textoManual) {
+                  const historico = historicos.get(echo.to) || [];
+                  historico.push({ role: 'model', parts: [{ text: textoManual }] });
+                  historicos.set(echo.to, limitarHistorico(historico));
+                }
+              }
+            }
+            continue;
+          }
           for (const msg of value.messages || []) {
             if (msg.type === 'text' && msg.text && msg.text.body) {
               processarMensagem(msg.from, msg.text.body).catch((e) =>
